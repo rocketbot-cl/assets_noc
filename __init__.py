@@ -23,7 +23,35 @@ Para instalar librerias se debe ingresar por terminal a la carpeta "libs"
     pip install <package> -t .
 
 """
+import os
+import sys
 import requests
+
+
+def request(method, url, timeout=None, **kwargs):
+    DEFAULT_CONNECT_TIMEOUT = 30
+    DEFAULT_READ_TIMEOUT = 300
+    GET_READ_TIMEOUT = 60
+
+    if timeout is None:
+        timeout = GetParams("timeout_opcional")
+    if timeout in (None, ""):
+        timeout = (DEFAULT_CONNECT_TIMEOUT,
+                   GET_READ_TIMEOUT if method.upper() == "GET" else DEFAULT_READ_TIMEOUT)
+    elif isinstance(timeout, str):
+        timeout = float(timeout)
+    if isinstance(timeout, (int, float)):
+        timeout = (timeout, timeout)
+
+    try:
+        return requests.request(method, url, timeout=timeout, **kwargs)
+    except requests.exceptions.ConnectTimeout:
+        raise Exception(f"Could not connect within {timeout[0]:g} seconds.")
+    except requests.exceptions.ReadTimeout:
+        raise Exception(f"Server did not respond within {timeout[1]:g} seconds.")
+    except requests.exceptions.ConnectionError as error:
+        raise Exception(f"Connection error: {error}")
+    
 import configparser
 import traceback
 global token
@@ -54,7 +82,7 @@ def get_process_and_instance_id_from_token_and_key(process_token, instance_key):
         return 0, 0
 
     headers = {'Authorization': 'Bearer {token}'.format(token=token)}
-    res = requests.post(f'{server_}' + f'/api/process/{process_token}', headers=headers)
+    res = request('POST', f'{server_}' + f'/api/process/{process_token}', headers=headers)
 
     if res.status_code == 200:
         res = res.json()
@@ -78,7 +106,7 @@ def get_user_ids_from_mails(user_mails):
         return []
     
     headers = {'Authorization': 'Bearer {token}'.format(token=token)}
-    res = requests.post(f'{server_}' + '/api/users/list', headers=headers)
+    res = request('POST', f'{server_}' + '/api/users/list', headers=headers)
 
     if res.status_code == 200:
         res = res.json()
@@ -106,7 +134,7 @@ def get_process_token_and_instance_key_from_ids(process_id, instance_id):
         return None, None
     
     headers = {'Authorization': 'Bearer {token}'.format(token=token)}
-    res = requests.post(f'{server_}' + '/api/process/list', headers=headers)
+    res = request('POST', f'{server_}' + '/api/process/list', headers=headers)
     if res.status_code == 200:
         data = res.json()["data"]
 
@@ -159,12 +187,13 @@ if module == "loginNOC":
 
         if password and username:
             try:
-                orchestrator_service = OrchestatorCommon(server=server_, user=username, password=password, ini_path=path, apikey=apikey)
+                orchestrator_service = OrchestatorCommon(server=server_, user=username, password=password, ini_path=path, apikey=apikey,
+                                                         timeout_opcional=GetParams("timeout_opcional"))
                 if server_ is None:
                     server_ = orchestrator_service.server
                 token = orchestrator_service.get_authorization_token()
                 headers = {'content-type': 'application/x-www-form-urlencoded','Authorization': 'Bearer {token}'.format(token=token)}
-                res = requests.post(server_ + '/api/assets/list',
+                res = request('POST', server_ + '/api/assets/list',
                                     headers=headers, verify=verify_ssl)
                 conx = True
                 SetVar(var_, conx)
@@ -173,12 +202,13 @@ if module == "loginNOC":
             
         elif apikey:
                     
-            orchestrator_service = OrchestatorCommon(server=server_, user=username, password=password, ini_path=path, apikey=apikey)
+            orchestrator_service = OrchestatorCommon(server=server_, user=username, password=password, ini_path=path, apikey=apikey,
+                                                     timeout_opcional=GetParams("timeout_opcional"))
             if server_ is None:
                 server_ = orchestrator_service.server
             token = orchestrator_service.get_authorization_token()
             headers = {'content-type': 'application/x-www-form-urlencoded','Authorization': 'Bearer {token}'.format(token=token)}
-            res = requests.post(server_ + '/api/assets/list',
+            res = request('POST', server_ + '/api/assets/list',
                                 headers=headers, verify=verify_ssl)
 
             if res.status_code != 200:
@@ -196,12 +226,13 @@ if module == "loginNOC":
 
 
                 instance_key_ini = config['USER']['key']
-                orchestrator_service = OrchestatorCommon(server=server_, user=username, password=password, ini_path=path, apikey=apikey)
+                orchestrator_service = OrchestatorCommon(server=server_, user=username, password=password, ini_path=path, apikey=apikey,
+                                                         timeout_opcional=GetParams("timeout_opcional"))
                 if server_ is None:
                     server_ = orchestrator_service.server
                 token = orchestrator_service.get_authorization_token()
                 headers = {'content-type': 'application/x-www-form-urlencoded','Authorization': 'Bearer {token}'.format(token=token)}
-                res = requests.post(server_ + '/api/assets/list',
+                res = request('POST', server_ + '/api/assets/list',
                                     headers=headers, verify=verify_ssl)
                 res.raise_for_status()
                 conx = True
@@ -238,7 +269,7 @@ if module == "getData":
             data['process'] = process_token
         
         headers = {'content-type': 'application/x-www-form-urlencoded','Authorization': 'Bearer {token}'.format(token=token)}
-        res = requests.post(server_ + '/api/assets/get', data,
+        res = request('POST', server_ + '/api/assets/get', data=data,
                             headers=headers)
         if res.status_code == 200:
             res = res.json()
@@ -278,7 +309,7 @@ if module == "getAllData":
 
     try:
         headers = {'content-type': 'application/x-www-form-urlencoded','Authorization': 'Bearer {token}'.format(token=token)}
-        res = requests.post(server_ + '/api/assets/list',
+        res = request('POST', server_ + '/api/assets/list',
                             headers=headers)
 
         if res.status_code == 200:
@@ -340,7 +371,7 @@ if module == "addAsset":
         data = {'name': name, 'type': type_, 'value': value, 'process_id': process_id, 'users': user_list, 'instance_id': instance_id}
 
         headers = {'Authorization': 'Bearer {token}'.format(token=token)}
-        res = requests.post(f'{server_}' + '/api/assets/add', json=data,
+        res = request('POST', f'{server_}' + '/api/assets/add', json=data,
                             headers=headers)
         
         if res.status_code == 200:
@@ -375,7 +406,7 @@ if module == "editData":
         data = {'name': name, 'type': type_, 'value': value, 'process_id': process_id, 'users': user_list, 'instance_id': instance_id, 'id': asset_id}
 
         headers = {'Authorization': 'Bearer {token}'.format(token=token)}
-        res = requests.post(f'{server_}' + '/api/assets/edit', json=data,
+        res = request('POST', f'{server_}' + '/api/assets/edit', json=data,
                             headers=headers)
         
         if res.status_code == 200:
