@@ -10,6 +10,7 @@ __version__ = '0.1.0'
 __author__ = 'Danilo Toro <danilo.toro@rocketbot.com'
 
 import configparser
+import math
 import requests
 
 
@@ -21,10 +22,17 @@ def request(method, url, timeout=None, **kwargs):
     if timeout in (None, ""):
         timeout = (DEFAULT_CONNECT_TIMEOUT,
                    GET_READ_TIMEOUT if method.upper() == "GET" else DEFAULT_READ_TIMEOUT)
-    elif isinstance(timeout, (int, float)):
-        timeout = (timeout, timeout)
-    elif isinstance(timeout, str):
-        timeout = (float(timeout), float(timeout))
+    else:
+        message = "El timeout debe ser un número finito mayor que 0 segundos."
+        try:
+            values = timeout if isinstance(timeout, (tuple, list)) else (timeout, timeout)
+            if len(values) != 2:
+                raise ValueError
+            timeout = tuple(float(value) for value in values)
+        except (TypeError, ValueError, OverflowError):
+            raise ValueError(message)
+        if not all(math.isfinite(value) and value > 0 for value in timeout):
+            raise ValueError(message)
 
     try:
         return requests.request(method, url, timeout=timeout, **kwargs)
